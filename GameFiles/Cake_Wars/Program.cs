@@ -80,7 +80,7 @@ class Program
             // Window Base
             Raylib.DrawRectangle((int)GameConfig.TableWidth - 120, (int)GameConfig.GroundY - 260, 120, 260, Color.SkyBlue);
             Raylib.DrawRectangleLines((int)GameConfig.TableWidth - 120, (int)GameConfig.GroundY - 260, 120, 260, Color.DarkBlue);
-            Raylib.DrawText("WINDOW", (int)GameConfig.TableWidth - 105, (int)GameConfig.GroundY - 130, 18, Color.DarkBlue);
+            AssetManager.DrawGameText("WINDOW", (int)GameConfig.TableWidth - 105, (int)GameConfig.GroundY - 130, 18, Color.DarkBlue);
 
             // Pesticide Clouds
             foreach (var cloud in state.ActiveClouds)
@@ -101,8 +101,22 @@ class Program
             // Projectiles
             foreach (var p in state.Projectiles)
             {
-                Raylib.DrawCircleV(p.Position, p.Radius, p.VisualColor);
-                if (p.IsAoe) Raylib.DrawCircleLines((int)p.Position.X, (int)p.Position.Y, p.Radius + 2f, Color.Gold);
+                if (!string.IsNullOrEmpty(p.TextureKey) && AssetManager.AmmoTextures.TryGetValue(p.TextureKey, out Texture2D ammoTex))
+                {
+                    float ammoDrawSize = 52f;
+                    float projAngle = MathF.Atan2(p.Velocity.Y, p.Velocity.X) * (180f / MathF.PI);
+
+                    Rectangle source = new Rectangle(0, 0, ammoTex.Width, ammoTex.Height);
+                    Rectangle dest = new Rectangle(p.Position.X, p.Position.Y, ammoDrawSize, ammoDrawSize);
+                    Vector2 origin = new Vector2(ammoDrawSize / 2f, ammoDrawSize / 2f);
+
+                    Raylib.DrawTexturePro(ammoTex, source, dest, origin, projAngle, Color.White);
+                }
+                else
+                {
+                    Raylib.DrawCircleV(p.Position, p.Radius, p.VisualColor);
+                    if (p.IsAoe) Raylib.DrawCircleLines((int)p.Position.X, (int)p.Position.Y, p.Radius + 2f, Color.Gold);
+                }
             }
 
             // Units
@@ -159,7 +173,7 @@ class Program
                 Raylib.DrawRectangle((int)u.Position.X, barY, (int)(u.Size.X * healthPct), 5, Color.Green);
 
                 string label = u.StunTimer > 0 ? "FROZEN" : u.Name;
-                Raylib.DrawText(label, (int)u.Position.X, barY - 12, 10, u.StunTimer > 0 ? Color.Blue : Color.DarkGray);
+                AssetManager.DrawGameText(label, (int)u.Position.X, barY - 12, 10, u.StunTimer > 0 ? Color.Blue : Color.DarkGray);
             }
 
             // Ultimate Reticle
@@ -191,12 +205,12 @@ class Program
             else if (state.CurrentPhase == GamePhase.GameOver)
             {
                 Raylib.DrawRectangle(0, 0, GameConfig.ScreenWidth, GameConfig.ScreenHeight, new Color(0, 0, 0, 200));
-                Raylib.DrawText("THE BUGS ATE THE CAKE! DEFEAT", GameConfig.ScreenWidth / 2 - 250, GameConfig.ScreenHeight / 2 - 20, 32, Color.Red);
+                AssetManager.DrawGameText("THE BUGS ATE THE CAKE! DEFEAT", GameConfig.ScreenWidth / 2 - 250, GameConfig.ScreenHeight / 2 - 20, 32, Color.Red);
             }
             else if (state.CurrentPhase == GamePhase.Victory)
             {
                 Raylib.DrawRectangle(0, 0, GameConfig.ScreenWidth, GameConfig.ScreenHeight, new Color(0, 0, 0, 200));
-                Raylib.DrawText("WINDOW FULLY SEALED! VICTORY!", GameConfig.ScreenWidth / 2 - 260, GameConfig.ScreenHeight / 2 - 20, 32, Color.Green);
+                AssetManager.DrawGameText("WINDOW FULLY SEALED! VICTORY!", GameConfig.ScreenWidth / 2 - 260, GameConfig.ScreenHeight / 2 - 20, 32, Color.Green);
             }
 
             Raylib.EndDrawing();
@@ -520,8 +534,53 @@ class Program
             for (int i = 0; i < 3; i++)
             {
                 var slot = state.CakeTurrets[i];
-                if (!slot.Unlocked || slot.HasTurret) continue;
+                if (!slot.Unlocked) continue;
 
+                // CASE A: Slot already has a turret -> Check if it can be upgraded to match state.CakeTier
+                if (slot.HasTurret)
+                {
+                    if (slot.Tier < state.CakeTier)
+                    {
+                        int nextTier = slot.Tier + 1;
+                        int upgradeCost = nextTier == 2 ? 60 : 80;
+                        Rectangle upgradeBtn = new Rectangle(20 + (i * 400), 646, 385, 56);
+
+                        if (Raylib.CheckCollisionPointRec(m, upgradeBtn) && state.Crumbs >= upgradeCost)
+                        {
+                            state.Crumbs -= upgradeCost;
+                            slot.Tier = nextTier;
+
+                            // Upgrade Rapid Single-Target Line
+                            if (slot.Type == TurretType.Sprinkles || slot.Type == TurretType.ChocolateChip)
+                            {
+                                slot.Type = nextTier == 2 ? TurretType.ChocolateChip : TurretType.CherryCannon;
+                                slot.Name = nextTier == 2 ? "Choco Chip" : "Cherry Cannon";
+                                slot.Range = nextTier == 3 ? 420f : 340f;
+                                slot.Damage = nextTier == 2 ? 26f : 55f;
+                                slot.Cooldown = nextTier == 3 ? 1.0f : 0.75f;
+                            }
+                            // Upgrade Lobbed AOE Line
+                            else if (slot.Type == TurretType.PoppingCandy || slot.Type == TurretType.Marshmallow)
+                            {
+                                slot.Type = nextTier == 2 ? TurretType.Marshmallow : TurretType.WhippedCream;
+                                slot.Name = nextTier == 2 ? "Marshmallow" : "Whipped Cream";
+                                slot.Damage = nextTier == 2 ? 50f : 90f;
+                            }
+                            // Upgrade Flamethrower Line
+                            else if (slot.Type == TurretType.BirthdayCandle || slot.Type == TurretType.FireworkCandle)
+                            {
+                                slot.Type = nextTier == 2 ? TurretType.FireworkCandle : TurretType.CremeBruleeTorch;
+                                slot.Name = nextTier == 2 ? "Firework" : "Creme Brulee";
+                                slot.Range = nextTier == 3 ? 240f : 180f;
+                                slot.Damage = nextTier == 2 ? 8f : 15f;
+                            }
+                            break;
+                        }
+                    }
+                    continue;
+                }
+
+                // CASE B: Slot is empty -> Build a new turret at current state.CakeTier
                 int rapidCost = state.CakeTier == 1 ? 60 : (state.CakeTier == 2 ? 110 : 180);
                 string rapidName = state.CakeTier == 1 ? "Sprinkles" : (state.CakeTier == 2 ? "Choco Chip" : "Cherry Cannon");
                 Rectangle btn1 = new Rectangle(20 + (i * 400), 646, 125, 56);
@@ -529,6 +588,7 @@ class Program
                 {
                     state.Crumbs -= rapidCost;
                     slot.HasTurret = true;
+                    slot.Tier = state.CakeTier;
                     slot.Name = rapidName;
                     slot.IsFlamethrower = false;
                     slot.Type = state.CakeTier == 1 ? TurretType.Sprinkles : (state.CakeTier == 2 ? TurretType.ChocolateChip : TurretType.CherryCannon);
@@ -545,6 +605,7 @@ class Program
                 {
                     state.Crumbs -= aoeCost;
                     slot.HasTurret = true;
+                    slot.Tier = state.CakeTier;
                     slot.Name = aoeName;
                     slot.IsFlamethrower = false;
                     slot.Type = state.CakeTier == 1 ? TurretType.PoppingCandy : (state.CakeTier == 2 ? TurretType.Marshmallow : TurretType.WhippedCream);
@@ -561,6 +622,7 @@ class Program
                 {
                     state.Crumbs -= flameCost;
                     slot.HasTurret = true;
+                    slot.Tier = state.CakeTier;
                     slot.Name = flameName;
                     slot.IsFlamethrower = true;
                     slot.Type = state.CakeTier == 1 ? TurretType.BirthdayCandle : (state.CakeTier == 2 ? TurretType.FireworkCandle : TurretType.CremeBruleeTorch);

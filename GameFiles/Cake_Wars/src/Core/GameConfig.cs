@@ -6,7 +6,7 @@ public enum TurretType
 { 
     Sprinkles, ChocolateChip, CherryCannon,
     PoppingCandy, Marshmallow, WhippedCream,
-    BirthdayCandle, FireworkCandle, CremeBruleeTorch 
+    BirthdayCandle, FireworkCandle, CremeBruleeTorch
 }
 public enum GamePhase { Playing, FlavorSelection, GameOver, Victory }
 public enum BottomTab { Recipes, Cake, Toppings }

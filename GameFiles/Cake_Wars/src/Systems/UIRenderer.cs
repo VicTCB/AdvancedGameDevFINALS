@@ -33,18 +33,53 @@ public static class UIRenderer
         // Turrets on their respective layer slots
         for (int i = 0; i < 3; i++)
         {
-            Vector2 pos = new Vector2(20, GameConfig.GroundY) + state.CakeTurrets[i].RelativeOffset;
-            if (state.CakeTurrets[i].Unlocked)
+            var slot = state.CakeTurrets[i];
+            Vector2 pos = new Vector2(20, GameConfig.GroundY) + slot.RelativeOffset;
+
+            if (slot.Unlocked)
             {
-                if (state.CakeTurrets[i].HasTurret)
+                if (slot.HasTurret)
                 {
-                    Color boxCol = state.CakeTurrets[i].IsFlamethrower ? Color.Orange : Color.Magenta;
-                    Raylib.DrawRectangle((int)pos.X, (int)pos.Y, 20, 20, boxCol);
-                    Raylib.DrawText("T", (int)pos.X + 5, (int)pos.Y + 2, 14, Color.White);
+                    if (AssetManager.TurretTextures.TryGetValue(slot.Type, out Texture2D turretTex))
+                    {
+                        float turretDrawSize = 95f;
+                        float rad = slot.CurrentAngle * (MathF.PI / 180f);
+                        Vector2 recoilShift = new Vector2(MathF.Cos(rad), MathF.Sin(rad)) * -slot.RecoilOffset;
+
+                        Rectangle source = new Rectangle(0, 0, turretTex.Width, turretTex.Height);
+                        Rectangle dest = new Rectangle(
+                            pos.X + 10f + recoilShift.X,
+                            pos.Y + 10f + recoilShift.Y,
+                            turretDrawSize,
+                            turretDrawSize
+                        );
+                        Vector2 origin = new Vector2(turretDrawSize / 2f, turretDrawSize / 2f);
+
+                        Raylib.DrawTexturePro(turretTex, source, dest, origin, slot.CurrentAngle, Color.White);
+                    }
+                    else
+                    {
+                        Color boxCol = slot.IsFlamethrower ? Color.Orange : Color.Magenta;
+                        Raylib.DrawRectangle((int)pos.X, (int)pos.Y, 20, 20, boxCol);
+                        AssetManager.DrawGameText("T", (int)pos.X + 5, (int)pos.Y + 2, 14, Color.White);
+                    }
                 }
                 else
                 {
-                    Raylib.DrawRectangleLines((int)pos.X, (int)pos.Y, 20, 20, Color.DarkGray);
+                    if (AssetManager.HasTurretPlaceholder)
+                    {
+                        float ringSize = 48f;
+                        float spinAngle = (float)Raylib.GetTime() * 25f; // Gentle slow rotation
+                        Rectangle source = new Rectangle(0, 0, AssetManager.TurretPlaceholderTex.Width, AssetManager.TurretPlaceholderTex.Height);
+                        Rectangle dest = new Rectangle(pos.X + 10f, pos.Y + 10f, ringSize, ringSize);
+                        Vector2 origin = new Vector2(ringSize / 2f, ringSize / 2f);
+
+                        Raylib.DrawTexturePro(AssetManager.TurretPlaceholderTex, source, dest, origin, spinAngle, Color.White);
+                    }
+                    else
+                    {
+                        Raylib.DrawRectangleLines((int)pos.X, (int)pos.Y, 20, 20, Color.DarkGray);
+                    }
                 }
             }
         }
@@ -71,12 +106,12 @@ public static class UIRenderer
     {
         Raylib.DrawRectangle(0, 0, GameConfig.ScreenWidth, 60, new Color(0, 0, 0, 180));
 
-        Raylib.DrawText($"Crumbs: {(int)state.Crumbs}", 20, 18, 22, Color.Gold);
-        Raylib.DrawText($"Cake HP: {(int)state.CakeHp}/{state.MaxCakeHp}", 210, 18, 20, Color.RayWhite);
-        Raylib.DrawText($"Window Sealed: {state.WindowSealed:F1}%", 460, 18, 20, Color.SkyBlue);
+        AssetManager.DrawGameText($"Crumbs: {(int)state.Crumbs}", 20, 18, 22, Color.Gold);
+        AssetManager.DrawGameText($"Cake HP: {(int)state.CakeHp}/{state.MaxCakeHp}", 210, 18, 20, Color.RayWhite);
+        AssetManager.DrawGameText($"Window Sealed: {state.WindowSealed:F1}%", 460, 18, 20, Color.SkyBlue);
 
         string tierName = state.CakeTier == 1 ? "Plain Sponge" : (state.CakeTier == 2 ? "Frosted" : "Frosted + Iced");
-        Raylib.DrawText($"Cake: {tierName}", 740, 12, 16, Color.Yellow);
+        AssetManager.DrawGameText($"Cake: {tierName}", 740, 12, 16, Color.Yellow);
 
         if (state.CakeTier < 3)
         {
@@ -84,11 +119,11 @@ public static class UIRenderer
             float expPct = Math.Clamp(state.CakeExp / targetExp, 0f, 1f);
             Raylib.DrawRectangle(740, 32, 160, 10, Color.DarkGray);
             Raylib.DrawRectangle(740, 32, (int)(160 * expPct), 10, Color.Orange);
-            Raylib.DrawText($"EXP: {(int)state.CakeExp}/{(int)targetExp}", 910, 30, 12, Color.RayWhite);
+            AssetManager.DrawGameText($"EXP: {(int)state.CakeExp}/{(int)targetExp}", 910, 30, 12, Color.RayWhite);
         }
         else
         {
-            Raylib.DrawText("MAX TIER", 740, 32, 12, Color.Green);
+            AssetManager.DrawGameText("MAX TIER", 740, 32, 12, Color.Green);
         }
 
         Rectangle ultimateBtn = new Rectangle(1030, 10, 230, 40);
@@ -107,14 +142,14 @@ public static class UIRenderer
             ? (state.UltimateTargetingActive ? (state.CakeTier == 3 ? "WIPING TABLE..." : "CLICK TO DEPLOY") : $"[READY] {abilityName}")
             : $"{abilityName}: {state.UltimateTimer:F1}s";
 
-        Raylib.DrawText(ultimateLabel, (int)ultimateBtn.X + 10, (int)ultimateBtn.Y + 12, 13, Color.White);
+        AssetManager.DrawGameText(ultimateLabel, (int)ultimateBtn.X + 10, (int)ultimateBtn.Y + 12, 13, Color.White);
 
         int questY = 70;
         foreach (var q in state.ActiveQuests)
         {
             Color qColor = q.Completed ? Color.Green : Color.Yellow;
             string status = q.Completed ? "ACTIVE" : $"{q.CurrentCount}/{q.TargetCount}";
-            Raylib.DrawText($"Flavor: {q.Name} ({status}) - {q.BuffDescription}", GameConfig.ScreenWidth - 450, questY, 14, qColor);
+            AssetManager.DrawGameText($"Flavor: {q.Name} ({status}) - {q.BuffDescription}", GameConfig.ScreenWidth - 450, questY, 14, qColor);
             questY += 20;
         }
     }
@@ -134,13 +169,13 @@ public static class UIRenderer
         {
             var top = state.OvenQueue.Peek();
             float pct = Math.Clamp(1f - (top.BakeTimeRemaining / top.BakeTimeTotal), 0f, 1f);
-            Raylib.DrawText($"Oven: {top.Name} ({state.OvenQueue.Count} queued)", 500, 608, 15, Color.Orange);
+            AssetManager.DrawGameText($"Oven: {top.Name} ({state.OvenQueue.Count} queued)", 500, 608, 15, Color.Orange);
             Raylib.DrawRectangle(730, 611, 120, 12, Color.DarkGray);
             Raylib.DrawRectangle(730, 611, (int)(120 * pct), 12, Color.Gold);
         }
         else
         {
-            Raylib.DrawText("Oven: Idle", 500, 608, 15, Color.Gray);
+            AssetManager.DrawGameText("Oven: Idle", 500, 608, 15, Color.Gray);
         }
 
         if (state.ActiveTab == BottomTab.Recipes)
@@ -179,8 +214,8 @@ public static class UIRenderer
                 DrawLockedButton(layerBtn, "MAX LAYERS (3/3)");
             }
 
-            Raylib.DrawText($"Current Cake Layers: {state.CakeLayersUnlocked}/3", 310, 655, 16, Color.Gold);
-            Raylib.DrawText("Each layer allows mounting 1 additional Turret.", 310, 678, 14, Color.LightGray);
+            AssetManager.DrawGameText($"Current Cake Layers: {state.CakeLayersUnlocked}/3", 310, 655, 16, Color.Gold);
+            AssetManager.DrawGameText("Each layer allows mounting 1 additional Turret.", 310, 678, 14, Color.LightGray);
         }
         else if (state.ActiveTab == BottomTab.Toppings)
         {
@@ -193,7 +228,26 @@ public static class UIRenderer
                 }
                 else if (slot.HasTurret)
                 {
-                    DrawLockedButton(new Rectangle(20 + (i * 400), 646, 385, 56), $"Layer {i + 1}: {slot.Name} [MOUNTED]");
+                    if (slot.Tier < state.CakeTier)
+                    {
+                        int nextTier = slot.Tier + 1;
+                        int upgradeCost = nextTier == 2 ? 60 : 80;
+                        DrawActionButton(
+                            new Rectangle(20 + (i * 400), 646, 385, 56),
+                            $"Upgrade {slot.Name} -> Tier {nextTier}",
+                            $"Cost: {upgradeCost}c",
+                            state.Crumbs >= upgradeCost,
+                            m
+                        );
+                    }
+                    else if (slot.Tier == 3)
+                    {
+                        DrawLockedButton(new Rectangle(20 + (i * 400), 646, 385, 56), $"Layer {i + 1}: {slot.Name} [MAX TIER 3]");
+                    }
+                    else
+                    {
+                        DrawLockedButton(new Rectangle(20 + (i * 400), 646, 385, 56), $"Layer {i + 1}: {slot.Name} (Evolve Cake to Upgrade)");
+                    }
                 }
                 else
                 {
@@ -223,7 +277,7 @@ public static class UIRenderer
         Raylib.DrawRectangleRec(rect, col);
         Raylib.DrawRectangleLinesEx(rect, 1, isActive ? Color.Gold : Color.Gray);
 
-        Raylib.DrawText(label, (int)rect.X + 25, (int)rect.Y + 10, 16, isActive ? Color.Black : Color.White);
+        AssetManager.DrawGameText(label, (int)rect.X + 25, (int)rect.Y + 10, 16, isActive ? Color.Black : Color.White);
     }
 
     private static void DrawActionButton(Rectangle rect, string title, string subtext, bool canAfford, Vector2 mousePos)
@@ -234,42 +288,122 @@ public static class UIRenderer
         Raylib.DrawRectangleRec(rect, col);
         Raylib.DrawRectangleLinesEx(rect, 1, canAfford ? Color.Green : Color.DarkGray);
 
-        Raylib.DrawText(title, (int)rect.X + 8, (int)rect.Y + 10, 14, canAfford ? Color.White : Color.Gray);
-        Raylib.DrawText(subtext, (int)rect.X + 8, (int)rect.Y + 32, 12, canAfford ? Color.Gold : Color.DarkGray);
+        AssetManager.DrawGameText(title, (int)rect.X + 8, (int)rect.Y + 10, 14, canAfford ? Color.White : Color.Gray);
+        AssetManager.DrawGameText(subtext, (int)rect.X + 8, (int)rect.Y + 32, 12, canAfford ? Color.Gold : Color.DarkGray);
     }
 
     private static void DrawLockedButton(Rectangle rect, string title)
     {
         Raylib.DrawRectangleRec(rect, new Color(40, 40, 45, 255));
         Raylib.DrawRectangleLinesEx(rect, 1, Color.DarkGray);
-        Raylib.DrawText(title, (int)rect.X + 10, (int)rect.Y + 20, 13, Color.Gray);
+        AssetManager.DrawGameText(title, (int)rect.X + 10, (int)rect.Y + 20, 13, Color.Gray);
     }
 
     public static void DrawFlavorSelectionModal(GameState state)
     {
-        Raylib.DrawRectangle(0, 0, GameConfig.ScreenWidth, GameConfig.ScreenHeight, new Color(0, 0, 0, 190));
-        Raylib.DrawText("NEW FLAVOR READY! SELECT A FLAVOR BUFF", GameConfig.ScreenWidth / 2 - 300, 160, 28, Color.Gold);
+        // Dim the gameplay behind the modal
+        Raylib.DrawRectangle(0, 0, GameConfig.ScreenWidth, GameConfig.ScreenHeight, new Color(0, 0, 0, 175));
+
+        // 1. Draw Wooden Cabinet Background (1354x696 scaled proportionally to 1120x576)
+        if (AssetManager.HasCabinetBg)
+        {
+            float cabW = 1200f;
+            float cabH = 475f;
+            float cabX = (GameConfig.ScreenWidth - cabW) / 2f; // 140px margin on left & right
+            float cabY = 90f;                                  // Crown sits at y=90, bottom ends at y=535
+
+            Rectangle cabSrc = new Rectangle(0, 0, AssetManager.CabinetBgTex.Width, AssetManager.CabinetBgTex.Height);
+            Rectangle cabDest = new Rectangle(cabX, cabY, cabW, cabH);
+            Raylib.DrawTexturePro(AssetManager.CabinetBgTex, cabSrc, cabDest, Vector2.Zero, 0f, Color.White);
+        }
+
+        // Title Banner positioned inside the upper shelf area of the cabinet
+        string title = "NEW FLAVOR READY! SELECT A RECIPE";
+        int titleWidth = AssetManager.MeasureGameText(title, 26);
+        AssetManager.DrawGameText(title, (GameConfig.ScreenWidth - titleWidth) / 2, 185, 26, new Color(255, 235, 175, 255));
 
         Vector2 mousePos = Raylib.GetMousePosition();
 
+        // 2. Draw the 3 Recipe Cards (exact 240x260 matching Program.cs click hitboxes)
         for (int i = 0; i < state.SelectedChoices.Count; i++)
         {
             var choice = state.SelectedChoices[i];
             Rectangle cardRect = new Rectangle(240 + (i * 280), 240, 240, 260);
-
             bool hovered = Raylib.CheckCollisionPointRec(mousePos, cardRect);
-            Raylib.DrawRectangleRec(cardRect, hovered ? new Color(255, 245, 220, 255) : Color.RayWhite);
-            Raylib.DrawRectangleLinesEx(cardRect, hovered ? 3 : 1, hovered ? Color.Gold : Color.DarkGray);
 
-            Raylib.DrawText(choice.Name, (int)cardRect.X + 20, (int)cardRect.Y + 25, 22, Color.DarkBrown);
-            Raylib.DrawText("Buff:", (int)cardRect.X + 20, (int)cardRect.Y + 70, 16, Color.Black);
-            Raylib.DrawText(choice.BuffDescription, (int)cardRect.X + 20, (int)cardRect.Y + 95, 14, Color.DarkGreen);
+            // Slight upward lift on hover
+            float hoverOffsetY = hovered ? -6f : 0f;
+            Rectangle drawRect = new Rectangle(cardRect.X, cardRect.Y + hoverOffsetY, cardRect.Width, cardRect.Height);
 
-            Raylib.DrawText("Quest Objective:", (int)cardRect.X + 20, (int)cardRect.Y + 145, 16, Color.Black);
-            Raylib.DrawText(choice.QuestDescription, (int)cardRect.X + 20, (int)cardRect.Y + 170, 14, Color.Maroon);
+            if (AssetManager.HasRecipeCard)
+            {
+                Rectangle cardSrc = new Rectangle(0, 0, AssetManager.RecipeCardTex.Width, AssetManager.RecipeCardTex.Height);
+                Color cardTint = hovered ? new Color(255, 252, 235, 255) : new Color(245, 238, 225, 255);
+                Raylib.DrawTexturePro(AssetManager.RecipeCardTex, cardSrc, drawRect, Vector2.Zero, 0f, cardTint);
 
-            Raylib.DrawRectangle((int)cardRect.X + 20, (int)cardRect.Y + 210, 200, 30, hovered ? Color.Green : Color.DarkGreen);
-            Raylib.DrawText("CHOOSE", (int)cardRect.X + 80, (int)cardRect.Y + 218, 14, Color.White);
+                if (hovered)
+                {
+                    Raylib.DrawRectangleLinesEx(drawRect, 2, Color.Gold);
+                }
+            }
+            else
+            {
+                Raylib.DrawRectangleRec(drawRect, hovered ? new Color(255, 245, 220, 255) : Color.RayWhite);
+                Raylib.DrawRectangleLinesEx(drawRect, hovered ? 3 : 1, hovered ? Color.Gold : Color.DarkGray);
+            }
+
+            // Card Text Layout (padded 24px inside the decorative parchment border)
+            int textX = (int)drawRect.X + 24;
+            int topY = (int)drawRect.Y;
+
+            // Flavor Title
+            AssetManager.DrawGameText(choice.Name, textX, topY + 28, 22, new Color(90, 45, 20, 255));
+            Raylib.DrawLine(textX, topY + 56, (int)(drawRect.X + drawRect.Width - 24), topY + 56, new Color(160, 120, 80, 180));
+
+            // Buff Description (auto-wrapped so it fits neatly inside the 192px inner width)
+            AssetManager.DrawGameText("Buff:", textX, topY + 68, 15, new Color(60, 35, 15, 255));
+            DrawWrappedText(choice.BuffDescription, textX, topY + 88, 192, 14, new Color(25, 115, 45, 255));
+
+            // Quest Objective
+            AssetManager.DrawGameText("Quest Objective:", textX, topY + 142, 15, new Color(60, 35, 15, 255));
+            AssetManager.DrawGameText(choice.QuestDescription, textX, topY + 162, 14, new Color(150, 35, 35, 255));
+
+            // Bottom Choose Button
+            Rectangle btnRect = new Rectangle(drawRect.X + 24, drawRect.Y + 204, 192, 30);
+            Color btnCol = hovered ? new Color(65, 145, 65, 255) : new Color(95, 60, 35, 255);
+            Raylib.DrawRectangleRec(btnRect, btnCol);
+            Raylib.DrawRectangleLinesEx(btnRect, 1, new Color(235, 205, 150, 255));
+
+            string btnText = "BAKE RECIPE";
+            int btnTextW = AssetManager.MeasureGameText(btnText, 13);
+            AssetManager.DrawGameText(btnText, (int)(btnRect.X + (btnRect.Width - btnTextW) / 2f), (int)btnRect.Y + 9, 13, Color.White);
+        }
+    }
+
+    private static void DrawWrappedText(string text, int x, int y, int maxWidth, int fontSize, Color color)
+    {
+        string[] words = text.Split(' ');
+        string line = "";
+        int lineY = y;
+
+        foreach (string word in words)
+        {
+            string testLine = string.IsNullOrEmpty(line) ? word : $"{line} {word}";
+            if (AssetManager.MeasureGameText(testLine, fontSize) > maxWidth)
+            {
+                AssetManager.DrawGameText(line, x, lineY, fontSize, color);
+                line = word;
+                lineY += fontSize + 4;
+            }
+            else
+            {
+                line = testLine;
+            }
+        }
+
+        if (!string.IsNullOrEmpty(line))
+        {
+            AssetManager.DrawGameText(line, x, lineY, fontSize, color);
         }
     }
 }

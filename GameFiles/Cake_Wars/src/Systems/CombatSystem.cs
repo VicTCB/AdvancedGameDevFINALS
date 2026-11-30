@@ -32,7 +32,7 @@ public static class CombatSystem
         for (int i = state.Units.Count - 1; i >= 0; i--)
         {
             var u = state.Units[i];
-            if (u.AttackVisualTimer > 0) u.AttackVisualTimer -= dt; // <-- MOVED HERE (runs every frame)
+            if (u.AttackVisualTimer > 0) u.AttackVisualTimer -= dt;
             u.Speed = u.BaseSpeed;
 
             if (u.StunTimer > 0)
@@ -133,7 +133,7 @@ public static class CombatSystem
                     }
 
                     u.AttackTimer = u.AttackCooldown;
-                    u.AttackVisualTimer = 0.18f; // Snappy 0.18s attack frame
+                    u.AttackVisualTimer = 0.18f;
                 }
             }
             else if (!blockedByFriend)
@@ -157,8 +157,55 @@ public static class CombatSystem
             var t = state.CakeTurrets[i];
             if (!t.Unlocked || !t.HasTurret) continue;
 
-            Vector2 turretPos = new Vector2(20, GameConfig.GroundY) + t.RelativeOffset;
+            // Recover recoil kickback smoothly
+            if (t.RecoilOffset > 0f)
+                t.RecoilOffset = MathF.Max(0f, t.RecoilOffset - 45f * dt);
 
+            // Pivot point matches the center of the turret sprite (+10, +10 from slot offset)
+            Vector2 turretPivot = new Vector2(20, GameConfig.GroundY) + t.RelativeOffset + new Vector2(10, 10);
+
+            // Find closest enemy within range every frame so the barrel tracks continuously
+            Unit? target = null;
+            float closestDist = float.MaxValue;
+
+            foreach (var u in state.Units)
+            {
+                if (u.Faction == Faction.Enemy)
+                {
+                    float dist = u.Position.X - turretPivot.X;
+                    if (dist >= -20f && dist <= t.Range && dist < closestDist)
+                    {
+                        closestDist = dist;
+                        target = u;
+                    }
+                }
+            }
+
+            // Smoothly aim barrel toward target (or return to 0° horizontal when idle)
+            float desiredAngle = 0f;
+            if (target != null && !t.IsFlamethrower)
+            {
+                Vector2 targetCenter = target.Position + target.Size / 2f;
+                Vector2 aimDiff = targetCenter - turretPivot;
+
+                if (t.Type == TurretType.PoppingCandy || t.Type == TurretType.Marshmallow || t.Type == TurretType.WhippedCream)
+                {
+                    // Aim upward at a 35-degree lob angle for arcing AOE turrets
+                    desiredAngle = -35f;
+                }
+                else
+                {
+                    // Direct angle in degrees, clamped so the barrel doesn't twist awkwardly backward
+                    float rawDeg = MathF.Atan2(aimDiff.Y, aimDiff.X) * (180f / MathF.PI);
+                    desiredAngle = Math.Clamp(rawDeg, -65f, 45f);
+                }
+            }
+
+            // Smooth rotation interpolation
+            float lerpSpeed = Math.Clamp(12f * dt, 0f, 1f);
+            t.CurrentAngle += (desiredAngle - t.CurrentAngle) * lerpSpeed;
+
+            // 1. Flamethrower Melters
             if (t.IsFlamethrower)
             {
                 t.CooldownTimer -= dt;
@@ -169,7 +216,7 @@ public static class CombatSystem
                         var u = state.Units[uIdx];
                         if (u.Faction == Faction.Enemy)
                         {
-                            float dist = u.Position.X - turretPos.X;
+                            float dist = u.Position.X - turretPivot.X;
                             if (dist >= 0 && dist <= t.Range)
                             {
                                 u.Hp -= t.Damage * state.AllyDamageMultiplier;
@@ -186,46 +233,68 @@ public static class CombatSystem
                 continue;
             }
 
+            // 2. Projectile Turrets
             t.CooldownTimer -= dt;
-            if (t.CooldownTimer <= 0)
+            if (t.CooldownTimer <= 0 && target != null)
             {
-                Unit? target = null;
-                float closestDist = float.MaxValue;
+                float rad = t.CurrentAngle * (MathF.PI / 180f);
+                Vector2 barrelDir = new Vector2(MathF.Cos(rad), MathF.Sin(rad));
+                Vector2 barrelPerp = new Vector2(-barrelDir.Y, barrelDir.X);
+                Vector2 spawnPos = turretPivot + (barrelDir * 36f);
+                Vector2 targetCenter = target.Position + target.Size / 2f;
 
-                foreach (var u in state.Units)
+                if (t.Type == TurretType.PoppingCandy || t.Type == TurretType.Marshmallow || t.Type == TurretType.WhippedCream)
                 {
-                    if (u.Faction == Faction.Enemy)
+                    float aoeRadius = t.Type == TurretType.PoppingCandy ? 60f : (t.Type == TurretType.Marshmallow ? 85f : 110f);
+                    Color bulletColor = t.Type == TurretType.WhippedCream ? Color.RayWhite : (t.Type == TurretType.Marshmallow ? Color.Pink : Color.Orange);
+                    string ammoKey = t.Type == TurretType.PoppingCandy ? "Aoe_1"
+                                   : (t.Type == TurretType.Marshmallow ? "Aoe_2" : "Aoe_3");
+
+                    int bulletCount = t.Type == TurretType.WhippedCream ? 3
+                                    : (t.Type == TurretType.Marshmallow ? 2 : 1);
+                    float splitDamage = (t.Damage * state.AllyDamageMultiplier) / bulletCount;
+
+                    Vector2[] barrelMuzzles = bulletCount switch
                     {
-                        float dist = u.Position.X - turretPos.X;
-                        if (dist >= 0 && dist <= t.Range && dist < closestDist)
+                        2 => new[]
                         {
-                            closestDist = dist;
-                            target = u;
+                            turretPivot + (barrelDir * 34f) + (barrelPerp * -8f),
+                            turretPivot + (barrelDir * 34f) + (barrelPerp * 8f)
+                        },
+                        3 => new[]
+                        {
+                            turretPivot + (barrelDir * 38f),
+                            turretPivot + (barrelDir * 24f) + (barrelPerp * -12f),
+                            turretPivot + (barrelDir * 24f) + (barrelPerp * 12f)
+                        },
+                        _ => new[]
+                        {
+                            turretPivot + (barrelDir * 36f)
                         }
-                    }
-                }
+                    };
 
-                if (target != null)
-                {
-                    Vector2 spawnPos = turretPos + new Vector2(10, 10);
-                    Vector2 targetCenter = target.Position + target.Size / 2;
-
-                    if (t.Type == TurretType.PoppingCandy || t.Type == TurretType.Marshmallow || t.Type == TurretType.WhippedCream)
+                    float[] targetOffsetsX = bulletCount switch
                     {
-                        float dx = targetCenter.X - spawnPos.X;
+                        2 => new[] { -22f, 22f },
+                        3 => new[] { 0f, -35f, 35f },
+                        _ => new[] { 0f }
+                    };
+
+                    for (int b = 0; b < bulletCount; b++)
+                    {
+                        Vector2 muzzle = barrelMuzzles[b];
+                        float aimedX = targetCenter.X + targetOffsetsX[b];
+                        float dx = aimedX - muzzle.X;
                         float flightTime = Math.Clamp(dx / 320f, 0.6f, 1.4f);
                         float vx = dx / flightTime;
                         float gravity = 550f;
-                        float vy = ((targetCenter.Y - spawnPos.Y) - (0.5f * gravity * flightTime * flightTime)) / flightTime;
-
-                        float aoeRadius = t.Type == TurretType.PoppingCandy ? 60f : (t.Type == TurretType.Marshmallow ? 85f : 110f);
-                        Color bulletColor = t.Type == TurretType.WhippedCream ? Color.RayWhite : (t.Type == TurretType.Marshmallow ? Color.Pink : Color.Orange);
+                        float vy = ((targetCenter.Y - muzzle.Y) - (0.5f * gravity * flightTime * flightTime)) / flightTime;
 
                         state.Projectiles.Add(new Projectile
                         {
-                            Position = spawnPos,
+                            Position = muzzle,
                             Velocity = new Vector2(vx, vy),
-                            Damage = t.Damage * state.AllyDamageMultiplier,
+                            Damage = splitDamage,
                             Radius = 7f,
                             Faction = Faction.Ally,
                             IsAoe = true,
@@ -233,33 +302,80 @@ public static class CombatSystem
                             AppliesStun = (t.Type == TurretType.WhippedCream),
                             StunDuration = 1.2f,
                             AffectedByGravity = true,
-                            VisualColor = bulletColor
+                            VisualColor = bulletColor,
+                            TextureKey = ammoKey
                         });
                     }
-                    else
-                    {
-                        Vector2 diff = targetCenter - spawnPos;
-                        Vector2 dir = diff.LengthSquared() > 0.001f ? Vector2.Normalize(diff) : new Vector2(1, 0);
+                }
+                else
+                {
+                    Vector2 diff = targetCenter - spawnPos;
+                    Vector2 dir = diff.LengthSquared() > 0.001f ? Vector2.Normalize(diff) : barrelDir;
 
-                        float projSpeed = t.Type == TurretType.CherryCannon ? 620f : 500f;
-                        float projRadius = t.Type == TurretType.CherryCannon ? 9f : 6f;
-                        Color bulletColor = t.Type == TurretType.CherryCannon ? Color.Maroon : (t.Type == TurretType.ChocolateChip ? Color.DarkBrown : Color.Magenta);
+                    float projSpeed = t.Type == TurretType.CherryCannon ? 620f : 500f;
+                    float projRadius = t.Type == TurretType.CherryCannon ? 9f : 6f;
+                    Color bulletColor = t.Type == TurretType.CherryCannon ? Color.Maroon : (t.Type == TurretType.ChocolateChip ? Color.DarkBrown : Color.Magenta);
+
+                    string ammoKey = t.Type == TurretType.Sprinkles ? "Single_1"
+                                   : (t.Type == TurretType.ChocolateChip ? "Single_2" : "Single_3");
+
+                    int bulletCount = t.Type == TurretType.CherryCannon ? 3
+                                    : (t.Type == TurretType.ChocolateChip ? 2 : 1);
+                    float splitDamage = (t.Damage * state.AllyDamageMultiplier) / bulletCount;
+
+                    Vector2[] barrelMuzzles = bulletCount switch
+                    {
+                        2 => new[]
+                        {
+                            turretPivot + (barrelDir * 36f),
+                            turretPivot + (barrelDir * 14f) + (barrelPerp * -15f)
+                        },
+                        3 => new[]
+                        {
+                            turretPivot + (barrelDir * 36f),
+                            turretPivot + (barrelDir * 14f) + (barrelPerp * -15f),
+                            turretPivot + (barrelDir * 14f) + (barrelPerp * 15f)
+                        },
+                        _ => new[]
+                        {
+                            turretPivot + (barrelDir * 36f)
+                        }
+                    };
+
+                    float[] spreadAnglesDeg = bulletCount switch
+                    {
+                        2 => new[] { 1.5f, -2.5f },
+                        3 => new[] { 0f, -3.5f, 3.5f },
+                        _ => new[] { 0f }
+                    };
+
+                    for (int b = 0; b < bulletCount; b++)
+                    {
+                        float spreadRad = spreadAnglesDeg[b] * (MathF.PI / 180f);
+                        float cos = MathF.Cos(spreadRad);
+                        float sin = MathF.Sin(spreadRad);
+                        Vector2 spreadDir = new Vector2(
+                            dir.X * cos - dir.Y * sin,
+                            dir.X * sin + dir.Y * cos
+                        );
 
                         state.Projectiles.Add(new Projectile
                         {
-                            Position = spawnPos,
-                            Velocity = dir * projSpeed,
-                            Damage = t.Damage * state.AllyDamageMultiplier,
+                            Position = barrelMuzzles[b],
+                            Velocity = spreadDir * projSpeed,
+                            Damage = splitDamage,
                             Radius = projRadius,
                             Faction = Faction.Ally,
                             IsAoe = false,
                             AffectedByGravity = false,
-                            VisualColor = bulletColor
+                            VisualColor = bulletColor,
+                            TextureKey = ammoKey
                         });
                     }
-
-                    t.CooldownTimer = t.Cooldown;
                 }
+
+                t.RecoilOffset = 7f;
+                t.CooldownTimer = t.Cooldown;
             }
         }
     }

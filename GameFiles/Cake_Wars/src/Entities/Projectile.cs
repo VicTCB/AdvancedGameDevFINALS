@@ -16,4 +16,5 @@ public class Projectile
     public float StunDuration;
     public bool AffectedByGravity;
     public Color VisualColor;
+    public string TextureKey = "";
 }

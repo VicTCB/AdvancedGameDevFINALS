@@ -35,7 +35,7 @@ public class GameState
     public float[] LayerUnlockTimes = { 0f, -1f, -1f };
     public int CakeTier = 1;
     public float CakeExp = 0f;
-    public float[] ExpMilestones = { 0f, 1800f, 5400f };
+    public float[] ExpMilestones = { 0f, 400f, 1000f }; // 1800 5400
 
     public int EnemyTier => GameElapsedTime >= GameConfig.EnemyTier3Time ? 3
                           : (GameElapsedTime >= GameConfig.EnemyTier2Time ? 2 : 1);
